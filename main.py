@@ -1,7 +1,8 @@
 """Mitra Kirim Backend — REST API di atas dataset CSV transaksi UMKM."""
-from fastapi import FastAPI, Query
+from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from auth import get_current_user, router as auth_router
 from dataset import apply_filters, load_data
 from chat import router as chat_router
 
@@ -14,8 +15,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-app.include_router(chat_router)
+app.include_router(auth_router)
+# Semua endpoint chat butuh token — muncul sebagai gembok di Swagger UI
+app.include_router(chat_router, dependencies=[Depends(get_current_user)])
 
 
 @app.get("/api/health")
@@ -23,7 +25,7 @@ def health():
     return {"status": "ok", "rows": len(load_data())}
 
 
-@app.get("/api/meta/filters")
+@app.get("/api/meta/filters", dependencies=[Depends(get_current_user)])
 def filter_options():
     """Daftar nilai unik untuk dropdown filter di Flutter."""
     df = load_data()
@@ -40,7 +42,7 @@ def filter_options():
     return {key: sorted(df[col].dropna().unique().tolist()) for key, col in cols.items()}
 
 
-@app.get("/api/stats/summary")
+@app.get("/api/stats/summary", dependencies=[Depends(get_current_user)])
 def summary():
     """KPI ringkas untuk tab Home."""
     df = load_data()
@@ -58,7 +60,7 @@ def summary():
     }
 
 
-@app.get("/api/stats/charts")
+@app.get("/api/stats/charts", dependencies=[Depends(get_current_user)])
 def charts(
     kategori: str | None = Query(default=None),
     platform: str | None = Query(default=None),
@@ -92,7 +94,7 @@ def charts(
     }
 
 
-@app.get("/api/routes/stats")
+@app.get("/api/routes/stats", dependencies=[Depends(get_current_user)])
 def route_stats(
     asal: str = Query(..., description="Provinsi penjual"),
     tujuan: str = Query(..., description="Provinsi pembeli"),
@@ -132,7 +134,7 @@ def route_stats(
     }
 
 
-@app.get("/api/reviews")
+@app.get("/api/reviews", dependencies=[Depends(get_current_user)])
 def reviews(
     kategori: str | None = Query(default=None),
     rating_max: int | None = Query(default=None, ge=1, le=5),
@@ -156,7 +158,7 @@ def reviews(
     return df[cols].head(limit).to_dict(orient="records")
 
 
-@app.get("/api/transactions")
+@app.get("/api/transactions", dependencies=[Depends(get_current_user)])
 def transactions(
     kategori: str | None = Query(default=None),
     platform: str | None = Query(default=None),

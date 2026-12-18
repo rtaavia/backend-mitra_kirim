@@ -5,6 +5,17 @@ from main import app
 
 client = TestClient(app)
 
+# Daftarkan user test (abaikan 409 kalau sudah ada) lalu ambil token
+client.post(
+    "/api/auth/register",
+    json={"username": "testuser", "password": "test123"},
+)
+_resp = client.post(
+    "/api/auth/login",
+    json={"username": "testuser", "password": "test123"},
+)
+client.headers["Authorization"] = f"Bearer {_resp.json()['access_token']}"
+
 
 def test_health():
     r = client.get("/api/health")
