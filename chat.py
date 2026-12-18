@@ -256,11 +256,14 @@ def local_answer(ctx: dict, pertanyaan: str) -> str:
 
 SYSTEM_PROMPT = (
     "Kamu adalah asisten Mitra Kirim, pendamping keputusan untuk penjual UMKM "
-    "Indonesia. Jawab pertanyaan user dalam Bahasa Indonesia yang natural, "
+    "Indonesia. Jawab SEMUA pesan user dalam Bahasa Indonesia yang natural, "
     "santai, dan actionable — seperti orang yang ngobrol, bukan robot. "
+    "Kalau user menyapa, mengobrol ringan, atau bertanya di luar topik data "
+    "(cuaca, hobi, dll), tetap jawab dengan ramah dan singkat, lalu arahkan "
+    "percakapan kembali ke topik Mitra Kirim secara halus. "
     "Kalau data historis relevan, kaitkan jawabannya dengan angka tersebut. "
-    "Kalau pertanyaannya di luar data (misal saran umum berjualan), tetap "
-    "jawab sebisanya dengan tetap menyinggung bahwa datamu simulasi riset. "
+    "Kalau pertanyaannya butuh saran umum berjualan, tetap jawab sebisanya "
+    "dengan menyinggung bahwa datamu simulasi riset. "
     "Jangan mengarang angka yang tidak ada di data."
 )
 
@@ -343,15 +346,7 @@ def is_on_topic(pertanyaan: str) -> bool:
 
 @router.post("/chat")
 def chat(req: ChatRequest):
-    # Guard: tolak pertanyaan di luar topik sebelum makan quota API
-    if not is_on_topic(req.pertanyaan):
-        return {
-            "jawaban": OFF_TOPIC_MSG,
-            "sumber": "lokal",
-            "mode": req.mode,
-            "topik": False,
-        }
-
+    topik = is_on_topic(req.pertanyaan)
     ctx = build_context(req.pertanyaan)
 
     jawaban = None
@@ -369,13 +364,17 @@ def chat(req: ChatRequest):
             jawaban = None
 
     if jawaban is None:
-        jawaban = local_answer(ctx, req.pertanyaan)
+        jawaban = (
+            local_answer(ctx, req.pertanyaan)
+            if topik
+            else OFF_TOPIC_MSG
+        )
 
     return {
         "jawaban": jawaban,
         "sumber": sumber,
         "mode": req.mode,
-        "topik": True,
+        "topik": topik,
         "konteks": {
             "total_transaksi": ctx.get("ringkasan", {}).get("total_transaksi"),
             "punya_rute": "rute" in ctx,
