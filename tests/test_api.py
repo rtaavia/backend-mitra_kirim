@@ -6,13 +6,19 @@ from main import app
 client = TestClient(app)
 
 # Daftarkan user test (abaikan 409 kalau sudah ada) lalu ambil token
-client.post(
-    "/api/auth/register",
-    json={"username": "testuser", "password": "test123"},
-)
+_register_payload = {
+    "nama_lengkap": "User Test",
+    "nama_toko": "Toko Test",
+    "kategori_produk": "Kuliner",
+    "provinsi_asal": "Jawa Tengah",
+    "email": "test@example.com",
+    "password": "test1234",
+    "setuju": True,
+}
+client.post("/api/auth/register", json=_register_payload)
 _resp = client.post(
     "/api/auth/login",
-    json={"username": "testuser", "password": "test123"},
+    json={"username": "test@example.com", "password": "test1234"},
 )
 client.headers["Authorization"] = f"Bearer {_resp.json()['access_token']}"
 

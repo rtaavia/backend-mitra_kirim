@@ -31,7 +31,6 @@ JWT_ALGORITHM = "HS256"
 TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))  # 7 hari
 
 PBKDF2_ITERATIONS = 200_000
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,30}$")
 
 
 # ---------- Penyimpanan user ----------
@@ -88,12 +87,19 @@ def decode_token(token: str) -> str:
 
 
 class RegisterRequest(BaseModel):
-    username: str
-    password: str
+    """Formulir pendaftaran Mitra Kirim (layar Daftar)."""
+
+    nama_lengkap: str
+    nama_toko: str
+    kategori_produk: str
+    provinsi_asal: str
+    email: str  # bisa email atau nomor HP
+    password: str  # minimal 8 karakter
+    setuju: bool = False  # centang Syarat & Ketentuan + Kebijakan Privasi
 
 
 class LoginRequest(BaseModel):
-    username: str
+    username: str  # identifier = email/nomor HP yang dipakai saat daftar
     password: str
 
 
@@ -109,42 +115,73 @@ def get_current_user(
     return decode_token(creds.credentials)
 
 
-@router.post("/register")
-def register(req: RegisterRequest):
-    username = req.username.strip()
-    if not USERNAME_RE.match(username):
+def _validasi_register(req: RegisterRequest) -> str:
+    """Validasi field formulir. Return identifier (email/HP lowercase)."""
+    if len(req.nama_lengkap.strip()) < 3:
+        raise HTTPException(status_code=422, detail="Nama lengkap minimal 3 karakter")
+    if len(req.nama_toko.strip()) < 3:
+        raise HTTPException(status_code=422, detail="Nama toko minimal 3 karakter")
+    if not req.kategori_produk.strip():
+        raise HTTPException(status_code=422, detail="Kategori produk wajib diisi")
+    if not req.provinsi_asal.strip():
+        raise HTTPException(status_code=422, detail="Provinsi asal toko wajib diisi")
+
+    identitas = req.email.strip().lower()
+    # email mengandung '@', atau nomor HP minimal 8 digit (boleh awalan +)
+    if "@" not in identitas and not re.fullmatch(r"\+?\d{8,15}", identitas):
         raise HTTPException(
             status_code=422,
-            detail="Username harus 3-30 karakter, huruf/angka/underscore saja",
+            detail="Masukkan email atau nomor HP yang valid",
         )
-    if len(req.password) < 6:
+
+    if len(req.password) < 8:
+        raise HTTPException(status_code=422, detail="Password minimal 8 karakter")
+    if not req.setuju:
         raise HTTPException(
-            status_code=422, detail="Password minimal 6 karakter"
+            status_code=422,
+            detail="Anda harus menyetujui Syarat & Ketentuan dan Kebijakan Privasi",
         )
+    return identitas
+
+
+@router.post("/register")
+def register(req: RegisterRequest):
+    identitas = _validasi_register(req)
 
     users = _load_users()
-    if username in users:
-        raise HTTPException(status_code=409, detail="Username sudah dipakai")
+    if identitas in users:
+        raise HTTPException(status_code=409, detail="Email/nomor HP sudah terdaftar")
 
     salt = secrets.token_hex(16)
-    users[username] = {"salt": salt, "hash": _hash_password(req.password, salt)}
+    users[identitas] = {
+        "salt": salt,
+        "hash": _hash_password(req.password, salt),
+        "profil": {
+            "nama_lengkap": req.nama_lengkap.strip(),
+            "nama_toko": req.nama_toko.strip(),
+            "kategori_produk": req.kategori_produk.strip(),
+            "provinsi_asal": req.provinsi_asal.strip(),
+            "email": identitas,
+        },
+    }
     _save_users(users)
-    return {"pesan": "Registrasi berhasil", "username": username}
+    return {"pesan": "Registrasi berhasil", "username": identitas}
 
 
 @router.post("/login")
-def login(req: RegisterRequest):
-    user = _load_users().get(req.username.strip())
+def login(req: LoginRequest):
+    user = _load_users().get(req.username.strip().lower())
     if not user or not _verify_password(
         req.password, user["salt"], user["hash"]
     ):
-        raise HTTPException(status_code=401, detail="Username atau password salah")
+        raise HTTPException(status_code=401, detail="Email/nomor HP atau password salah")
     return {
-        "access_token": create_token(req.username.strip()),
+        "access_token": create_token(req.username.strip().lower()),
         "token_type": "bearer",
     }
 
 
 @router.get("/me")
 def me(username: str = Depends(get_current_user)):
-    return {"username": username}
+    profil = _load_users().get(username, {}).get("profil", {})
+    return {"username": username, "profil": profil}

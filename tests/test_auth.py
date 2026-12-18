@@ -1,21 +1,33 @@
-"""Test endpoint auth — register, login, proteksi endpoint."""
+"""Test endpoint auth — register form lengkap, login, proteksi endpoint."""
 from fastapi.testclient import TestClient
 
 from main import app
 
 client = TestClient(app)
 
-USERNAME = "authuser"
+EMAIL = "authuser@example.com"
 PASSWORD = "rahasia123"
 
 
-def _register(username=USERNAME, password=PASSWORD):
-    return client.post(
-        "/api/auth/register", json={"username": username, "password": password}
-    )
+def _payload(**overrides):
+    data = {
+        "nama_lengkap": "Auth User",
+        "nama_toko": "Toko Auth",
+        "kategori_produk": "Kuliner",
+        "provinsi_asal": "Jawa Tengah",
+        "email": EMAIL,
+        "password": PASSWORD,
+        "setuju": True,
+    }
+    data.update(overrides)
+    return data
 
 
-def _login(username=USERNAME, password=PASSWORD):
+def _register(**overrides):
+    return client.post("/api/auth/register", json=_payload(**overrides))
+
+
+def _login(username=EMAIL, password=PASSWORD):
     return client.post(
         "/api/auth/login", json={"username": username, "password": password}
     )
@@ -29,10 +41,16 @@ def test_register_dan_login():
     assert r.json()["access_token"]
 
 
-def test_register_username_duplikat():
+def test_register_email_duplikat():
     _register()
     r = _register()
     assert r.status_code == 409
+
+
+def test_register_bisa_pakai_nomor_hp():
+    r = _register(email="081234567890", nama_lengkap="HP User")
+    assert r.status_code == 200
+    assert _login(username="081234567890").status_code == 200
 
 
 def test_login_password_salah():
@@ -42,14 +60,13 @@ def test_login_password_salah():
 
 
 def test_register_validasi():
-    r = _register(username="ab", password="123456")  # username < 3 karakter
-    assert r.status_code == 422
-    r = _register(username="validname", password="123")  # password < 6
-    assert r.status_code == 422
+    assert _register(email="bukan-email").status_code == 422
+    assert _register(password="1234567").status_code == 422  # < 8 karakter
+    assert _register(setuju=False).status_code == 422
+    assert _register(nama_lengkap="ab").status_code == 422
 
 
 def test_endpoint_dilindungi_tanpa_token():
-    # client baru tanpa header auth
     anon = TestClient(app)
     r = anon.get("/api/stats/summary")
     assert r.status_code == 401
@@ -63,6 +80,17 @@ def test_endpoint_dengan_token():
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 200
+
+
+def test_me_mengembalikan_profil():
+    _register()
+    token = _login().json()["access_token"]
+    r = client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert r.status_code == 200
+    assert r.json()["username"] == EMAIL
+    assert r.json()["profil"]["nama_toko"] == "Toko Auth"
 
 
 def test_health_tetap_publik():
