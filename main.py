@@ -1,0 +1,185 @@
+"""Mitra Kirim Backend — REST API di atas dataset CSV transaksi UMKM."""
+from fastapi import FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from dataset import apply_filters, load_data
+from chat import router as chat_router
+
+app = FastAPI(title="Mitra Kirim API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # longgarkan untuk development; batasi saat deploy
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+app.include_router(chat_router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "rows": len(load_data())}
+
+
+@app.get("/api/meta/filters")
+def filter_options():
+    """Daftar nilai unik untuk dropdown filter di Flutter."""
+    df = load_data()
+    cols = {
+        "kategori": "kategori_produk",
+        "platform": "platform_ecommerce",
+        "provinsi_penjual": "provinsi_penjual",
+        "provinsi_pembeli": "provinsi_pembeli",
+        "zona": "wilayah_pengiriman",
+        "kurir": "layanan_ekspedisi",
+        "metode_bayar": "metode_pembayaran",
+        "status_lambat": "status_keterlambatan_pengiriman",
+    }
+    return {key: sorted(df[col].dropna().unique().tolist()) for key, col in cols.items()}
+
+
+@app.get("/api/stats/summary")
+def summary():
+    """KPI ringkas untuk tab Home."""
+    df = load_data()
+    return {
+        "total_transaksi": int(len(df)),
+        "rata_rata_rating": round(float(df["rating_produk"].mean()), 2),
+        "persen_repeat_order": round(
+            float((df["status_repeat_order"] == "Ya").mean() * 100), 1
+        ),
+        "persen_tepat_waktu": round(
+            float((df["status_keterlambatan_pengiriman"] == "Tepat Waktu").mean() * 100), 1
+        ),
+        "rata_rata_ongkir": int(df["ongkos_kirim_riil_idr"].mean()),
+        "rata_rata_durasi_hari": round(float(df["durasi_pengiriman_hari"].mean()), 1),
+    }
+
+
+@app.get("/api/stats/charts")
+def charts(
+    kategori: str | None = Query(default=None),
+    platform: str | None = Query(default=None),
+    provinsi_penjual: str | None = Query(default=None),
+    provinsi_pembeli: str | None = Query(default=None),
+    zona: str | None = Query(default=None),
+    kurir: str | None = Query(default=None),
+    metode_bayar: str | None = Query(default=None),
+    status_lambat: str | None = Query(default=None),
+):
+    """Data agregat untuk chart di tab Explore."""
+    df = apply_filters(
+        load_data(), kategori, platform, provinsi_penjual, provinsi_pembeli,
+        zona, kurir, metode_bayar, status_lambat,
+    )
+    if df.empty:
+        return {"total": 0}
+
+    def dist(col):
+        return df[col].value_counts().reset_index().values.tolist()
+
+    return {
+        "total": int(len(df)),
+        "per_kategori": dist("kategori_produk"),
+        "per_platform": dist("platform_ecommerce"),
+        "per_kurir": dist("layanan_ekspedisi"),
+        "per_status_lambat": dist("status_keterlambatan_pengiriman"),
+        "per_risiko_churn": dist("kategori_risiko_churn"),
+        "scatter_durasi_rating": df[["durasi_pengiriman_hari", "rating_produk"]]
+        .values.tolist(),
+    }
+
+
+@app.get("/api/routes/stats")
+def route_stats(
+    asal: str = Query(..., description="Provinsi penjual"),
+    tujuan: str = Query(..., description="Provinsi pembeli"),
+):
+    """Statistik historis rute asal→tujuan untuk Kalkulator Ongkir."""
+    df = load_data()
+    route = df[
+        (df["provinsi_penjual"] == asal) & (df["provinsi_pembeli"] == tujuan)
+    ]
+    if route.empty:
+        # fallback: bandingkan zona/regional kalau rute spesifik tidak ada
+        return {
+            "ditemukan": False,
+            "pesan": "Tidak ada data historis untuk rute ini",
+        }
+
+    churn_counts = route["kategori_risiko_churn"].value_counts().to_dict()
+    return {
+        "ditemukan": True,
+        "jumlah_transaksi": int(len(route)),
+        "estimasi_ongkir": int(route["ongkos_kirim_riil_idr"].median()),
+        "rata_rata_ongkir": int(route["ongkos_kirim_riil_idr"].mean()),
+        "estimasi_durasi_hari": float(route["durasi_pengiriman_hari"].median()),
+        "rata_rata_rating": round(float(route["rating_produk"].mean()), 2),
+        "persen_tepat_waktu": round(
+            float((route["status_keterlambatan_pengiriman"] == "Tepat Waktu").mean() * 100), 1
+        ),
+        "persen_repeat_order": round(
+            float((route["status_repeat_order"] == "Ya").mean() * 100), 1
+        ),
+        "distribusi_risiko_churn": churn_counts,
+        "kurir_terbaik": route.loc[
+            route["rating_produk"].idxmax(), "layanan_ekspedisi"
+        ]
+        if len(route) else None,
+        "rute": f"{asal} → {tujuan}",
+    }
+
+
+@app.get("/api/reviews")
+def reviews(
+    kategori: str | None = Query(default=None),
+    rating_max: int | None = Query(default=None, ge=1, le=5),
+    status_repeat: str | None = Query(default=None),
+    limit: int = Query(default=50, le=200),
+):
+    """Ulasan asli konsumen untuk Explorer Ulasan."""
+    df = apply_filters(load_data(), kategori=kategori)
+    if rating_max:
+        df = df[df["rating_produk"] <= rating_max]
+    if status_repeat:
+        df = df[df["status_repeat_order"] == status_repeat]
+
+    cols = [
+        "transaksi_id", "kategori_produk", "platform_ecommerce",
+        "provinsi_penjual", "provinsi_pembeli", "rating_produk",
+        "status_repeat_order", "teks_ulasan_konsumen",
+        "kategori_risiko_churn", "durasi_pengiriman_hari",
+        "status_keterlambatan_pengiriman",
+    ]
+    return df[cols].head(limit).to_dict(orient="records")
+
+
+@app.get("/api/transactions")
+def transactions(
+    kategori: str | None = Query(default=None),
+    platform: str | None = Query(default=None),
+    provinsi_penjual: str | None = Query(default=None),
+    provinsi_pembeli: str | None = Query(default=None),
+    zona: str | None = Query(default=None),
+    kurir: str | None = Query(default=None),
+    metode_bayar: str | None = Query(default=None),
+    status_lambat: str | None = Query(default=None),
+    limit: int = Query(default=100, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    """List transaksi dengan filter + paginasi untuk drill-down."""
+    df = apply_filters(
+        load_data(), kategori, platform, provinsi_penjual, provinsi_pembeli,
+        zona, kurir, metode_bayar, status_lambat,
+    )
+    drop = ["teks_ulasan_konsumen", "penalaran_konsumen_cot"]
+    page = df.drop(columns=[c for c in drop if c in df.columns])
+    page = page.iloc[offset : offset + limit]
+    return {
+        "total": int(len(df)),
+        "limit": limit,
+        "offset": offset,
+        "data": page.to_dict(orient="records"),
+    }
