@@ -42,6 +42,28 @@ def filter_options():
     return {key: sorted(df[col].dropna().unique().tolist()) for key, col in cols.items()}
 
 
+@app.get("/api/meta/data-coverage")
+def data_coverage(
+    kategori: str = Query(..., description="Kategori produk"),
+    provinsi: str = Query(..., description="Provinsi penjual"),
+):
+    """Cek ketersediaan data transaksi untuk kombinasi kategori+provinsi.
+
+    Publik (tanpa auth) karena dipakai saat register sebelum user punya token.
+    """
+    df = load_data()
+    irisan = df[
+        (df["kategori_produk"] == kategori)
+        & (df["provinsi_penjual"] == provinsi)
+    ]
+    return {
+        "tersedia": bool(len(irisan) > 0),
+        "total_irisan": int(len(irisan)),
+        "total_kategori": int((df["kategori_produk"] == kategori).sum()),
+        "total_provinsi": int((df["provinsi_penjual"] == provinsi).sum()),
+    }
+
+
 @app.get("/api/stats/summary", dependencies=[Depends(get_current_user)])
 def summary(
     kategori: str | None = Query(default=None),
