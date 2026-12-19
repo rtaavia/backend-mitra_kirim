@@ -102,13 +102,13 @@ class RegisterRequest(BaseModel):
     nama_toko: str
     kategori_produk: str
     provinsi_asal: str
-    email: str  # bisa email atau nomor HP
+    email: str  # alamat email Gmail
     password: str  # minimal 8 karakter
     setuju: bool = False  # centang Syarat & Ketentuan + Kebijakan Privasi
 
 
 class LoginRequest(BaseModel):
-    username: str  # identifier = email/nomor HP yang dipakai saat daftar
+    username: str  # alamat email Gmail yang dipakai saat daftar
     password: str
 
 
@@ -125,7 +125,7 @@ def get_current_user(
 
 
 def _validasi_register(req: RegisterRequest) -> str:
-    """Validasi field formulir. Return identifier (email/HP lowercase)."""
+    """Validasi field formulir. Return alamat email Gmail lowercase."""
     if len(req.nama_lengkap.strip()) < 3:
         raise HTTPException(status_code=422, detail="Nama lengkap minimal 3 karakter")
     if len(req.nama_toko.strip()) < 3:
@@ -136,11 +136,10 @@ def _validasi_register(req: RegisterRequest) -> str:
         raise HTTPException(status_code=422, detail="Provinsi asal toko wajib diisi")
 
     identitas = req.email.strip().lower()
-    # email mengandung '@', atau nomor HP minimal 8 digit (boleh awalan +)
-    if "@" not in identitas and not re.fullmatch(r"\+?\d{8,15}", identitas):
+    if not re.fullmatch(r"[^@\s]+@gmail\.com", identitas):
         raise HTTPException(
             status_code=422,
-            detail="Masukkan email atau nomor HP yang valid",
+            detail="Masukkan email Gmail yang valid (@gmail.com)",
         )
 
     if len(req.password) < 8:
@@ -159,7 +158,7 @@ def register(req: RegisterRequest):
 
     users = _load_users()
     if identitas in users:
-        raise HTTPException(status_code=409, detail="Email/nomor HP sudah terdaftar")
+        raise HTTPException(status_code=409, detail="Email sudah terdaftar")
 
     salt = secrets.token_hex(16)
     users[identitas] = {
@@ -183,7 +182,7 @@ def login(req: LoginRequest):
     if not user or not _verify_password(
         req.password, user["salt"], user["hash"]
     ):
-        raise HTTPException(status_code=401, detail="Email/nomor HP atau password salah")
+        raise HTTPException(status_code=401, detail="Email atau password salah")
     return {
         "access_token": create_token(req.username.strip().lower()),
         "token_type": "bearer",

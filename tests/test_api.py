@@ -11,14 +11,14 @@ _register_payload = {
     "nama_toko": "Toko Test",
     "kategori_produk": "Kuliner",
     "provinsi_asal": "Jawa Tengah",
-    "email": "test@example.com",
+    "email": "test@gmail.com",
     "password": "test1234",
     "setuju": True,
 }
 client.post("/api/auth/register", json=_register_payload)
 _resp = client.post(
     "/api/auth/login",
-    json={"username": "test@example.com", "password": "test1234"},
+    json={"username": "test@gmail.com", "password": "test1234"},
 )
 client.headers["Authorization"] = f"Bearer {_resp.json()['access_token']}"
 

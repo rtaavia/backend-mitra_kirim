@@ -1,11 +1,12 @@
 """Test endpoint auth — register form lengkap, login, proteksi endpoint."""
 from fastapi.testclient import TestClient
 
+import auth
 from main import app
 
 client = TestClient(app)
 
-EMAIL = "authuser@example.com"
+EMAIL = "authuser@gmail.com"
 PASSWORD = "rahasia123"
 
 
@@ -47,10 +48,19 @@ def test_register_email_duplikat():
     assert r.status_code == 409
 
 
-def test_register_bisa_pakai_nomor_hp():
-    r = _register(email="081234567890", nama_lengkap="HP User")
-    assert r.status_code == 200
-    assert _login(username="081234567890").status_code == 200
+def test_register_hanya_menerima_gmail():
+    users = auth._load_users()
+    users.pop("user@gmail.com", None)
+    users.pop("uppercase@gmail.com", None)
+    auth._save_users(users)
+
+    assert _register(email="user@gmail.com", nama_lengkap="Gmail User").status_code == 200
+    assert _register(
+        email="uppercase@GMAIL.COM", nama_lengkap="Uppercase Gmail User"
+    ).status_code == 200
+    assert _register(email="user@yahoo.com").status_code == 422
+    assert _register(email="user@gmail").status_code == 422
+    assert _register(email="08123456789").status_code == 422
 
 
 def test_login_password_salah():
