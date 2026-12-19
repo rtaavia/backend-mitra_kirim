@@ -83,6 +83,15 @@ def decode_token(token: str) -> str:
         raise HTTPException(status_code=401, detail="Token tidak valid")
 
 
+def load_user_profil(username: str) -> dict | None:
+    """Ambil profil toko user dari users.json (dict kosong kalau user tidak ada)."""
+    users = _load_users()
+    user = users.get(username)
+    if not user:
+        return None
+    return user.get("profil", {})
+
+
 # ---------- Dependency & endpoint ----------
 
 

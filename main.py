@@ -43,9 +43,30 @@ def filter_options():
 
 
 @app.get("/api/stats/summary", dependencies=[Depends(get_current_user)])
-def summary():
-    """KPI ringkas untuk tab Home."""
-    df = load_data()
+def summary(
+    kategori: str | None = Query(default=None),
+    platform: str | None = Query(default=None),
+    provinsi_penjual: str | None = Query(default=None),
+    provinsi_pembeli: str | None = Query(default=None),
+    zona: str | None = Query(default=None),
+    kurir: str | None = Query(default=None),
+    metode_bayar: str | None = Query(default=None),
+    status_lambat: str | None = Query(default=None),
+):
+    """KPI ringkas untuk tab Home, dengan filter opsional."""
+    df = apply_filters(
+        load_data(), kategori, platform, provinsi_penjual, provinsi_pembeli,
+        zona, kurir, metode_bayar, status_lambat,
+    )
+    if df.empty:
+        return {
+            "total_transaksi": 0,
+            "rata_rata_rating": 0,
+            "persen_repeat_order": 0.0,
+            "persen_tepat_waktu": 0.0,
+            "rata_rata_ongkir": 0,
+            "rata_rata_durasi_hari": 0.0,
+        }
     return {
         "total_transaksi": int(len(df)),
         "rata_rata_rating": round(float(df["rating_produk"].mean()), 2),
@@ -100,10 +121,7 @@ def route_stats(
     tujuan: str = Query(..., description="Provinsi pembeli"),
 ):
     """Statistik historis rute asal→tujuan untuk Kalkulator Ongkir."""
-    df = load_data()
-    route = df[
-        (df["provinsi_penjual"] == asal) & (df["provinsi_pembeli"] == tujuan)
-    ]
+    route = apply_filters(load_data(), provinsi_penjual=asal, provinsi_pembeli=tujuan)
     if route.empty:
         # fallback: bandingkan zona/regional kalau rute spesifik tidak ada
         return {
