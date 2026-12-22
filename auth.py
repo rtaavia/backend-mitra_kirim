@@ -23,6 +23,10 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 BASE_DIR = Path(__file__).resolve().parent
 USERS_FILE = BASE_DIR / "data" / "users.json"
+OTP_FILE = BASE_DIR / "data" / "otp.json"
+
+OTP_EXPIRE_MINUTES = 10
+OTP_MAX_ATTEMPTS = 3
 
 JWT_SECRET = os.getenv(
     "JWT_SECRET", "dev-secret-ganti-di-produksi-minimal-32-bytes"
@@ -46,6 +50,26 @@ def _save_users(users: dict) -> None:
     USERS_FILE.write_text(
         json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+
+
+# ---------- Penyimpanan OTP ----------
+
+
+def _load_otps() -> dict:
+    if not OTP_FILE.exists():
+        return {}
+    return json.loads(OTP_FILE.read_text(encoding="utf-8"))
+
+
+def _save_otps(otps: dict) -> None:
+    OTP_FILE.write_text(
+        json.dumps(otps, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def _generate_otp() -> str:
+    """Generate kode OTP 6 digit acak pakai secrets (cryptographically safe)."""
+    return str(secrets.randbelow(900000) + 100000)
 
 
 def _hash_password(password: str, salt: str) -> str:
@@ -110,6 +134,20 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str  # alamat email Gmail yang dipakai saat daftar
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Formulir lupa kata sandi — hanya email."""
+
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    """Formulir ganti kata sandi dengan verifikasi OTP."""
+
+    email: str
+    otp: str
+    password_baru: str
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -193,3 +231,80 @@ def login(req: LoginRequest):
 def me(username: str = Depends(get_current_user)):
     profil = _load_users().get(username, {}).get("profil", {})
     return {"username": username, "profil": profil}
+
+
+@router.post("/forgot-password")
+def forgot_password(req: ForgotPasswordRequest):
+    """Minta kode OTP untuk lupa kata sandi.
+
+    Kode OTP dikembalikan dalam response sengaja untuk demo (frontend menampilkan
+    kode di layar setelah loading). OTP disimpan sebagai hash di otp.json.
+    """
+    email = req.email.strip().lower()
+    users = _load_users()
+    if email not in users:
+        raise HTTPException(status_code=404, detail="Email tidak terdaftar")
+
+    otps = _load_otps()
+    salt = secrets.token_hex(16)
+    otp = _generate_otp()
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRE_MINUTES)
+    ).isoformat()
+    otps[email] = {
+        "salt": salt,
+        "otp_hash": _hash_password(otp, salt),
+        "expires_at": expires_at,
+        "attempts": 0,
+    }
+    _save_otps(otps)
+    return {"pesan": "Kode OTP dibuat", "otp": otp}
+
+
+@router.post("/reset-password")
+def reset_password(req: ResetPasswordRequest):
+    """Ganti kata sandi dengan verifikasi OTP (urutan validasi ketat)."""
+    if len(req.password_baru) < 8:
+        raise HTTPException(status_code=422, detail="Password minimal 8 karakter")
+
+    email = req.email.strip().lower()
+    otps = _load_otps()
+    entry = otps.get(email)
+    if not entry:
+        raise HTTPException(
+            status_code=400,
+            detail="Minta kode OTP baru melalui forgot-password",
+        )
+
+    expires_at = datetime.fromisoformat(entry["expires_at"])
+    if expires_at < datetime.now(timezone.utc):
+        del otps[email]
+        _save_otps(otps)
+        raise HTTPException(
+            status_code=410,
+            detail="Kode OTP kedaluwarsa, minta kode baru",
+        )
+
+    if entry["attempts"] >= OTP_MAX_ATTEMPTS:
+        del otps[email]
+        _save_otps(otps)
+        raise HTTPException(
+            status_code=429,
+            detail="Terlalu banyak percobaan salah, minta kode baru",
+        )
+
+    if not _verify_password(req.otp, entry["salt"], entry["otp_hash"]):
+        entry["attempts"] += 1
+        _save_otps(otps)
+        raise HTTPException(status_code=400, detail="Kode OTP salah")
+
+    # Sukses: ganti password dan hapus OTP (one-time use)
+    users = _load_users()
+    new_salt = secrets.token_hex(16)
+    users[email]["salt"] = new_salt
+    users[email]["hash"] = _hash_password(req.password_baru, new_salt)
+    _save_users(users)
+
+    del otps[email]
+    _save_otps(otps)
+    return {"pesan": "Kata sandi berhasil diubah"}
