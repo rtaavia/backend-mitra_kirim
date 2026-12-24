@@ -10,7 +10,7 @@ CSV_PATH = BASE_DIR / "data" / "transaksi.csv"
 
 @lru_cache(maxsize=1)
 def load_data() -> pd.DataFrame:
-    df = pd.read_csv(CSV_PATH, delimiter=";")
+    df = pd.read_csv(CSV_PATH)
     df.columns = (
         df.columns.str.strip()
         .str.lower()
