@@ -1,1 +1,8 @@
-{}
+{
+  "okta@gmail.com": {
+    "salt": "05df3f8d35a8309f0feb316bff3ea7d0",
+    "otp_hash": "b088cc622b4832eea7341b463a8b07063a1594ca27de8d15cc39801139fd2672",
+    "expires_at": "2026-12-23T14:16:45.812078+00:00",
+    "attempts": 0
+  }
+}
