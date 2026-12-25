@@ -28,13 +28,27 @@ def main() -> None:
     print(f"1/7 Memuat data dari {csv_path}")
     df = pd.read_csv(csv_path)
 
-    print("2/7 Menghapus kolom yang tidak digunakan")
+    print("2/7 Menghapus kolom yang tidak digunakan / berisiko leakage")
     df = df.drop(
         columns=[
+            # identifier & teks bebas
             "transaksi_id",
             "teks_ulasan_konsumen",
+            "panjang_karakter_ulasan",
+            "jumlah_kata_ulasan",
             "penalaran_konsumen_cot",
             "posterior_confidence",
+            # target churn diturunkan dari skor loyalitas -> leakage bila
+            # skor loyalitas tetap jadi fitur (accuracy jadi palsu 1.0)
+            "skor_loyalitas_pelanggan",
+            # kolom turunan diskon/bruto — curigai leakage, drop untuk aman
+            "rasio_efektivitas_diskon",
+            # hasil SETELAH transaksi — churn dirumuskan deterministik dari
+            # ketiganya, dan semuanya baru diketahui pasca-pengiriman
+            "rating_produk",
+            "status_repeat_order",
+            "status_keterlambatan_pengiriman",
+            "durasi_pengiriman_hari",
         ]
     )
 
