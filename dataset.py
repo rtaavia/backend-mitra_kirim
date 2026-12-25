@@ -20,6 +20,25 @@ def load_data() -> pd.DataFrame:
     return df
 
 
+@lru_cache(maxsize=1)
+def provinsi_pairs() -> dict[str, list[str]]:
+    """Peta provinsi_penjual → daftar provinsi_pembeli yang punya data rute.
+
+    Dipakai Kalkulator Ongkir supaya dropdown provinsi tujuan hanya menampilkan
+    rute yang benar-benar ada di dataset (hasil tidak akan kosong).
+    """
+    df = load_data()
+    pairs = (
+        df[["provinsi_penjual", "provinsi_pembeli"]]
+        .dropna()
+        .drop_duplicates()
+    )
+    return {
+        asal: sorted(grp["provinsi_pembeli"].unique().tolist())
+        for asal, grp in pairs.groupby("provinsi_penjual")
+    }
+
+
 def apply_filters(
     df: pd.DataFrame,
     kategori: str | None = None,

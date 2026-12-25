@@ -3,7 +3,7 @@ from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from auth import get_current_user, router as auth_router
-from dataset import apply_filters, load_data
+from dataset import apply_filters, load_data, provinsi_pairs
 from chat import router as chat_router
 
 app = FastAPI(title="Mitra Kirim API", version="0.1.0")
@@ -40,6 +40,43 @@ def filter_options():
         "status_lambat": "status_keterlambatan_pengiriman",
     }
     return {key: sorted(df[col].dropna().unique().tolist()) for key, col in cols.items()}
+
+
+@app.get("/api/meta/provinsi-asal", dependencies=[Depends(get_current_user)])
+def provinsi_asal_options():
+    """Daftar provinsi asal (penjual) yang tersedia di dataset."""
+    df = load_data()
+    return {
+        "provinsi_asal": sorted(
+            df["provinsi_penjual"].dropna().unique().tolist()
+        )
+    }
+
+
+@app.get("/api/meta/provinsi-tujuan", dependencies=[Depends(get_current_user)])
+def provinsi_tujuan_options(
+    asal: str = Query(..., description="Provinsi penjual"),
+):
+    """Daftar provinsi tujuan yang punya data rute untuk provinsi asal tsb.
+
+    Hanya mengembalikan pasangan (asal → tujuan) yang benar-benar ada di
+    dataset, jadi pilihan user dijamin menghasilkan data di /api/routes/stats.
+    """
+    pairs = provinsi_pairs()
+    tujuan = pairs.get(asal, [])
+
+    # Jumlah transaksi per tujuan — opsional, untuk info kelengkapan data
+    sub = load_data()
+    sub = sub[sub["provinsi_penjual"] == asal]
+    route_counts = sub.groupby("provinsi_pembeli").size().to_dict()
+    return {
+        "asal": asal,
+        "tersedia": asal in pairs,
+        "provinsi_tujuan": tujuan,
+        "jumlah_transaksi_per_tujuan": {
+            t: int(route_counts.get(t, 0)) for t in tujuan
+        },
+    }
 
 
 @app.get("/api/meta/data-coverage")
@@ -152,6 +189,37 @@ def route_stats(
         }
 
     churn_counts = route["kategori_risiko_churn"].value_counts().to_dict()
+
+    # Statistik per kurir — "terbaik" = rating tinggi + tepat waktu + ongkir murah
+    kurir_stats = (
+        route.groupby("layanan_ekspedisi")
+        .agg(
+            jumlah_transaksi=("rating_produk", "size"),
+            rata_rata_rating=("rating_produk", "mean"),
+            persen_tepat_waktu=(
+                "status_keterlambatan_pengiriman",
+                lambda s: float((s == "Tepat Waktu").mean() * 100),
+            ),
+            rata_rata_ongkir=("ongkos_kirim_riil_idr", "mean"),
+            rata_rata_durasi_hari=("durasi_pengiriman_hari", "mean"),
+        )
+        .reset_index()
+    )
+    for col in [
+        "rata_rata_rating",
+        "persen_tepat_waktu",
+        "rata_rata_ongkir",
+        "rata_rata_durasi_hari",
+    ]:
+        kurir_stats[col] = kurir_stats[col].round(2)
+    kurir_stats = kurir_stats.sort_values(
+        ["rata_rata_rating", "persen_tepat_waktu", "rata_rata_ongkir"],
+        ascending=[False, False, True],
+    )
+    kurir_terbaik = (
+        kurir_stats.iloc[0]["layanan_ekspedisi"] if len(kurir_stats) else None
+    )
+
     return {
         "ditemukan": True,
         "jumlah_transaksi": int(len(route)),
@@ -166,10 +234,8 @@ def route_stats(
             float((route["status_repeat_order"] == "Ya").mean() * 100), 1
         ),
         "distribusi_risiko_churn": churn_counts,
-        "kurir_terbaik": route.loc[
-            route["rating_produk"].idxmax(), "layanan_ekspedisi"
-        ]
-        if len(route) else None,
+        "kurir_terbaik": kurir_terbaik,
+        "per_kurir": kurir_stats.to_dict(orient="records"),
         "rute": f"{asal} → {tujuan}",
     }
 
