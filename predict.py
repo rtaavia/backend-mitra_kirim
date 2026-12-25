@@ -52,7 +52,7 @@ def _prepare(payload: dict, model) -> pd.DataFrame:
 
     - Kolom di luar kebutuhan model dibuang
     - `timestamp_transaksi` dipecah jadi tahun/bulan/hari transaksi
-    - Kolom yang dibutuhkan tapi tidak dikirim diisi 0 (netral untuk tree)
+    - Kolom yang dibutuhkan tapi tidak dikirim diisi 0 (numerik) / '' (kategorikal)
     - Kolom non-kategorikal dipaksa numerik (client bisa kirim "185000")
     """
     expected = _expected_columns(model)
@@ -66,10 +66,14 @@ def _prepare(payload: dict, model) -> pd.DataFrame:
         data["bulan_transaksi"] = int(ts.month)
         data["hari_transaksi"] = int(ts.day)
 
-    row = {col: data.get(col, 0) for col in expected}
+    row = {col: data.get(col) for col in expected}
     df = pd.DataFrame([row])
     for col in expected:
-        if col not in kategorikal:
+        if col in kategorikal:
+            # OneHotEncoder butuh string — nilai kosong jadi '' dan
+            # otomatis diabaikan handle_unknown="ignore" saat transform
+            df[col] = df[col].fillna("").astype(str)
+        else:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
     return df
 
