@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from auth import get_current_user, router as auth_router
 from dataset import apply_filters, load_data, provinsi_pairs
 from chat import router as chat_router
+from predict import router as predict_router
 
 app = FastAPI(title="Mitra Kirim API", version="0.1.0")
 
@@ -18,6 +19,7 @@ app.add_middleware(
 app.include_router(auth_router)
 # Semua endpoint chat butuh token — muncul sebagai gembok di Swagger UI
 app.include_router(chat_router, dependencies=[Depends(get_current_user)])
+app.include_router(predict_router)
 
 
 @app.get("/api/health")
